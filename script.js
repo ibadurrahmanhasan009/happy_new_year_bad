@@ -16,7 +16,12 @@
   const rand = (a, b) => a + Math.random() * (b - a);
   const pick = (a) => a[(Math.random() * a.length) | 0];
   const COLORS = ["#E8C477", "#FFF9ED", "#DCE5F2", "#8EBBD9"];
-  const FLIGHT = calm ? 3 : 5.6;
+  const DROP = 15; // second of lagu.mp3 where the chorus hits = the explosion
+  let dur = DROP,
+    travel = 0;
+  const lagu = new Audio("lagu.mp3");
+  lagu.preload = "auto";
+  lagu.volume = 0.85;
 
   let W,
     H,
@@ -88,10 +93,11 @@
       if (!A) return;
       ac = new A();
       master = ac.createGain();
-      master.connect(ac.destination);
+      const limit = ac.createDynamicsCompressor(); // big booms without clipping
+      master.connect(limit).connect(ac.destination);
     }
     ac.resume();
-    master.gain.value = muted ? 0 : 0.5;
+    master.gain.value = muted ? 0 : 0.9;
   }
   function tone(f, dur, vol) {
     if (!ac) return;
@@ -138,13 +144,28 @@
     audio();
     setState("count");
     scrollTo(0, 0);
-    noise(5 + FLIGHT, 220, 0.9, 5);
+    noise(7, 220, 0.9, 5);
+    lagu.muted = true; // unlock playback inside the tap
+    lagu
+      .play()
+      .then(() => {
+        if (state === "count") {
+          lagu.pause();
+          lagu.currentTime = 0;
+        }
+        lagu.muted = muted;
+      })
+      .catch(() => {});
     [5, 4, 3, 2, 1].forEach((n, i) => at(0.4 + i, () => showNumber(n)));
     at(5.4, () => {
       setState("flight");
-      noise(FLIGHT, 900, 0.5, 1);
+      noise(6, 900, 0.5, 1);
+      travel = 0;
+      dur = DROP;
+      lagu.currentTime = 0;
+      lagu.muted = muted;
+      lagu.play().catch(() => {});
     });
-    at(5.4 + FLIGHT, detonate);
   }
 
   function showNumber(n) {
@@ -178,8 +199,7 @@
 
   /* SCENE 04: rocket vanishes exactly where it bursts */
   function detonate() {
-    const x = W / 2,
-      y = burstY;
+    const { x, y } = sixPos();
     setState("burst");
     rocket.style.visibility = "hidden";
     count.replaceChildren();
@@ -229,19 +249,23 @@
     }
     rings.push({ x, y, r: 8, v: 900, a: 0.9 }, { x, y, r: 4, v: 480, a: 0.6 });
 
-    /* SCENE 05: 2026 -> cracks -> shatter -> 2027 */
-    at(0.45, () => {
-      reveal.classList.add("on");
-      reveal.animate(
-        [
-          { opacity: 0, scale: 0.82, filter: "brightness(3) blur(12px)" },
-          { opacity: 1, scale: 1, filter: "none" },
-        ],
-        { duration: 1300, easing: "cubic-bezier(.19,1,.22,1)" },
-      );
+    // automatic firecracker volleys
+    [
+      0, 0.35, 0.8, 1.5, 2.4, 3.6, 4.3, 5, 5.8, 6.5, 7.4, 8.2, 9, 9.7, 10.5,
+      11.3, 12, 12.4, 12.8,
+    ].forEach((sec) => at(sec, petasan));
+
+    /* SCENE 05: impact -> smoke -> 2027 in 3D */
+    reveal.classList.add("on");
+    asap(x, y);
+    at(0.4, () => {
+      six.style.visibility = "hidden";
+      seven.style.opacity = 1;
+    }); // swapped behind the smoke
+    at(1.5, () => {
+      $("#year").classList.add("tiga");
+      tone(70, 1.6, 0.9);
     });
-    at(2.2, fracture);
-    at(3.6, shatter);
     at(5, () => $("#future").classList.add("show"));
     at(6.1, () => $("#happy").classList.add("show"));
     at(4.6, () => {
@@ -251,110 +275,42 @@
     at(14, finish);
   }
 
-  /* Cut the 6 into triangles; staggered hairline gaps read as cracks */
-  let shards = [];
-  function fracture() {
-    const pts = [];
-    for (let r = 0; r <= 4; r++)
-      for (let c = 0; c <= 3; c++)
-        pts.push([
-          (c * 100) / 3 + (c % 3 ? rand(-11, 11) : 0),
-          r * 25 + (r % 4 ? rand(-8, 8) : 0),
-        ]);
-    for (let r = 0; r < 4; r++)
-      for (let c = 0; c < 3; c++) {
-        const a = r * 4 + c;
-        [
-          [a, a + 1, a + 5],
-          [a, a + 5, a + 4],
-        ].forEach((tri) => {
-          const el = six.cloneNode(true);
-          el.removeAttribute("id");
-          el.style.clipPath = `polygon(${tri.map((i) => pts[i][0] + "% " + pts[i][1] + "%").join()})`;
-          const cx = tri.reduce((s, i) => s + pts[i][0], 0) / 3 - 50,
-            cy = tri.reduce((s, i) => s + pts[i][1], 0) / 3 - 50;
-          slot.append(el);
-          shards.push({ el, cx, cy });
-          el.animate(
-            [
-              { translate: "0 0" },
-              { translate: `${cx * 0.05}px ${cy * 0.04}px` },
-            ],
-            { duration: 250, delay: Math.hypot(cx, cy) * 12, fill: "forwards" },
-          );
-        });
-      }
-    six.style.visibility = "hidden";
-    noise(0.5, 5000, 0.25, 0.01);
-    tone(900, 0.15, 0.15);
-  }
-
-  function shatter() {
-    const box = slot.getBoundingClientRect(),
+  function sixPos() {
+    const b = slot.getBoundingClientRect(),
       o = stage.getBoundingClientRect();
-    shards.forEach(({ el, cx, cy }) => {
+    return { x: b.left - o.left + b.width / 2, y: burstY };
+  }
+  /* Thick smoke in front of the digit */
+  function asap(x, y) {
+    const size = slot.offsetWidth * 1.7;
+    for (let i = 0; i < 14; i++) {
+      const el = document.createElement("div");
+      el.className = "asap";
+      el.style.cssText = `left:${x - size / 2}px;top:${y - size / 2}px;width:${size}px;height:${size}px`;
+      stage.append(el);
+      const dx = i < 4 ? 0 : rand(-0.7, 0.7) * size,
+        dy = i < 4 ? 0 : rand(-0.7, 0.5) * size;
       el.animate(
         [
+          { opacity: 0, transform: "scale(.3)" },
           {
-            translate: `${cx * 0.05}px ${cy * 0.04}px`,
-            rotate: "0deg",
             opacity: 1,
-            filter: "blur(0)",
+            transform: `translate(${dx * 0.25}px,${dy * 0.25}px) scale(1)`,
+            offset: 0.15,
           },
           {
-            translate: `${cx * (calm ? 0.5 : 3)}px ${cy * (calm ? 0.5 : 2) + 60}px`,
-            rotate: rand(-90, 90) + "deg",
+            opacity: 0.9,
+            transform: `translate(${dx * 0.4}px,${dy * 0.4}px) scale(1.15)`,
+            offset: 0.35,
+          },
+          {
             opacity: 0,
-            filter: "blur(5px)",
+            transform: `translate(${dx}px,${dy - 40}px) scale(1.7)`,
           },
         ],
-        {
-          duration: 1500,
-          easing: "cubic-bezier(.3,.3,.3,1)",
-          fill: "forwards",
-        },
-      );
-      for (let i = 0; i < (calm ? 4 : 18); i++)
-        spark(
-          box.left - o.left + (box.width * (cx + 50)) / 100,
-          box.top - o.top + (box.height * (cy + 50)) / 100,
-          cx * rand(1, 5),
-          cy * rand(1, 4),
-          pick(COLORS),
-          rand(0.8, 2.2),
-          rand(0.8, 2),
-          90,
-          1,
-        );
-    });
-    seven.animate(
-      [
-        { opacity: 0, scale: 0.25, filter: "blur(20px) brightness(3)" },
-        {
-          opacity: 1,
-          scale: 1.16,
-          filter: "blur(0) brightness(1.8)",
-          offset: 0.6,
-        },
-        { opacity: 1, scale: 1, filter: "blur(0) brightness(1)" },
-      ],
-      {
-        duration: 1600,
-        delay: 250,
-        easing: "cubic-bezier(.19,1,.22,1)",
-        fill: "forwards",
-      },
-    );
-    at(0.5, () =>
-      rings.push({
-        x: box.left - o.left + box.width / 2,
-        y: burstY,
-        r: 10,
-        v: 380,
-        a: 0.7,
-      }),
-    );
-    tone(70, 1.6, 0.8);
+        { duration: rand(1900, 2500), easing: "ease-out", fill: "forwards" },
+      ).onfinish = () => el.remove();
+    }
   }
 
   /* ---------- Particles ---------- */
@@ -427,15 +383,20 @@
       e.fn();
     }
     if (scrollY > H) return requestAnimationFrame(frame); // offscreen: skip drawing
+    // the song is the clock during flight, so the blast lands on the beat
+    if (state === "flight" && !lagu.paused) stateAt = clock - lagu.currentTime;
     const t = clock - stateAt;
     px += (mx - px) * 0.04;
     py += (my - py) * 0.04;
     g.clearRect(0, 0, W, H);
 
     /* Camera: push in on countdown, then pan up with the rocket */
+    // lift-off (6s), cruise, then final climb (4s)
     const p =
       state === "flight"
-        ? Math.min(t / FLIGHT, 1)
+        ? t < dur - 4
+          ? 0.75 * Math.min(t / 6, 1)
+          : Math.min(0.75 + (t - dur + 4) / 16, 1)
         : ["intro", "count"].includes(state)
           ? 0
           : 1;
@@ -447,8 +408,11 @@
         : state === "flight"
           ? 1.1 - 0.1 * p
           : 1;
+    if (state === "flight" && !calm)
+      travel += dt * H * 0.3 * Math.min(t / 5, 1);
     const prevCam = cam;
-    cam = ease * H * 0.9;
+    if (state !== "burst" && state !== "party")
+      cam = p ? ease * H * 0.9 + travel : 0;
     const dCam = cam - prevCam;
 
     g.fillStyle = COLORS[2];
@@ -474,9 +438,16 @@
         : state === "flight"
           ? 1.5 * (1 - p)
           : 0;
-    const rx = W / 2 + rand(-shake, shake),
+    // last 4s: 2026 appears and the rocket steers into the 6
+    const u =
+      state === "flight" ? Math.max(0, Math.min((t - dur + 4) / 4, 1)) : 0;
+    if (u > 0) reveal.classList.add("on");
+    const aim = u * u * (3 - 2 * u),
+      dx = u > 0 ? sixPos().x - W / 2 : 0;
+    const rx = W / 2 + dx * aim + rand(-shake, shake),
       ry = startY + (burstY - startY) * ease + rise;
-    rocket.style.transform = `translate(${rx - 50}px,${ry - 130}px) scale(${s})`;
+    const tilt = Math.atan2(dx, 160) * Math.sin((u * Math.PI) / 2);
+    rocket.style.transform = `translate(${rx - 50}px,${ry - 130}px) rotate(${tilt}rad) scale(${s})`;
     pad.style.transform = `translateY(${padY + cam}px) scale(${zoom})`;
     const tail = ry + 121 * s;
 
@@ -604,6 +575,7 @@
     }
     g.globalAlpha = 1;
     g.globalCompositeOperation = "source-over";
+    if (state === "flight" && t >= dur) detonate();
     requestAnimationFrame(frame);
   }
 
@@ -634,6 +606,10 @@
 
   function replay() {
     scrollTo({ top: 0, behavior: "instant" });
+    run++;
+    lagu.pause();
+    lagu.currentTime = 0;
+    travel = 0;
     events = [];
     parts = [];
     rings = [];
@@ -641,8 +617,9 @@
     [reveal, slot, flash, count].forEach((el) =>
       el.getAnimations({ subtree: true }).forEach((a) => a.cancel()),
     );
-    shards.forEach((s) => s.el.remove());
-    shards = [];
+    document.querySelectorAll(".asap").forEach((el) => el.remove());
+    $("#year").classList.remove("tiga");
+    seven.style.opacity = "";
     six.style.visibility = rocket.style.visibility = "";
     reveal.classList.remove("on");
     count.replaceChildren();
@@ -655,6 +632,127 @@
     $("#launch").focus({ preventScroll: true });
   }
 
+  /* ---------- Petasan: three kinds ---------- */
+  function later(ms, fn) {
+    const id = run;
+    setTimeout(() => {
+      if (id === run) fn();
+    }, ms);
+  }
+  function burst(x, y, n, speed, colors, size, life, grav, drag) {
+    for (let i = 0; i < (calm ? n / 4 : n); i++) {
+      const a = rand(0, 6.283),
+        v = speed * rand(0.2, 1);
+      spark(
+        x,
+        y,
+        Math.cos(a) * v,
+        Math.sin(a) * v,
+        pick(colors),
+        rand(0.6, 1) * size,
+        rand(0.5, 1) * life,
+        grav,
+        drag,
+      );
+    }
+  }
+  function whistle() {
+    if (!ac) return;
+    const o = ac.createOscillator(),
+      a = ac.createGain(),
+      t = ac.currentTime;
+    o.frequency.setValueAtTime(600, t);
+    o.frequency.exponentialRampToValueAtTime(2600, t + 0.8);
+    a.gain.setValueAtTime(0.001, t);
+    a.gain.exponentialRampToValueAtTime(0.35, t + 0.15);
+    a.gain.exponentialRampToValueAtTime(0.001, t + 0.85);
+    o.connect(a).connect(master);
+    o.start(t);
+    o.stop(t + 0.9);
+  }
+  const JENIS = {
+    cabe(x, y) {
+      // rapid crackle, many small red-gold pops
+      for (let i = 0; i < 16; i++)
+        later(i * 75 + rand(0, 40), () => {
+          noise(0.08, 7500, 1.2, 0.003);
+          tone(rand(350, 600), 0.05, 0.5);
+          burst(
+            x + rand(-90, 90),
+            y + rand(-60, 60),
+            18,
+            170,
+            ["#E8675A", "#E8C477"],
+            2,
+            0.6,
+            200,
+            2.5,
+          );
+        });
+    },
+    dentum(x, y) {
+      // one deep blast, thick sparks and shockwaves
+      noise(2, 1100, 1.8, 0.008);
+      tone(120, 1.6, 1.6);
+      tone(60, 2, 1.4);
+      burst(x, y, 220, 460, ["#E8C477", "#FFF9ED"], 4, 1.8, 120, 1.7);
+      rings.push(
+        { x, y, r: 6, v: 700, a: 0.9 },
+        { x, y, r: 3, v: 350, a: 0.7 },
+      );
+    },
+    siul(x, y) {
+      // whistle up, then silver-blue willow with glitter
+      whistle();
+      for (let i = 0; i < 16; i++)
+        later(i * 50, () =>
+          burst(x, H - ((H - y) * i) / 16, 4, 40, ["#E8C477"], 2, 0.4, 100, 2),
+        );
+      later(820, () => {
+        noise(0.9, 3500, 1, 0.005);
+        tone(200, 0.6, 0.8);
+        burst(
+          x,
+          y,
+          170,
+          250,
+          ["#8EBBD9", "#DCE5F2", "#FFF9ED"],
+          2.2,
+          3,
+          85,
+          1.5,
+        );
+        for (let i = 0; i < 8; i++)
+          later(400 + i * 110, () => {
+            noise(0.04, 9000, 0.5, 0.002);
+            burst(
+              x + rand(-110, 110),
+              y + rand(-60, 130),
+              6,
+              50,
+              ["#FFF9ED"],
+              2,
+              0.35,
+              0,
+              1,
+            );
+          });
+      });
+    },
+  };
+  function petasan(jenis) {
+    audio();
+    JENIS[jenis || pick(Object.keys(JENIS))](
+      rand(W * 0.18, W * 0.82),
+      rand(H * 0.18, H * 0.52),
+    );
+  }
+
+  document
+    .querySelectorAll("#petasan button")
+    .forEach((el) =>
+      el.addEventListener("click", () => petasan(el.dataset.jenis)),
+    );
   $("#launch").addEventListener("click", launch);
   document
     .querySelectorAll(".replay")
@@ -662,6 +760,7 @@
   $("#sound").addEventListener("click", (e) => {
     muted = !muted;
     audio();
+    lagu.muted = muted;
     e.target.textContent = muted ? "Sound off" : "Sound on";
     e.target.setAttribute("aria-pressed", !muted);
   });
