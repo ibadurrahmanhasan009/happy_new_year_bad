@@ -365,7 +365,6 @@ body:not(.intro) .intro-ui {
 }
 #seven {
   opacity: 0;
-  color: var(--gold);
 }
 #future,
 #happy {
@@ -658,7 +657,7 @@ header {
   gap: 8px;
 }
 
-/* Impact smoke and 3D year */
+/* Impact smoke */
 #rocket {
   z-index: 4;
 }
@@ -675,40 +674,13 @@ header {
     transparent 70%
   );
 }
-#year {
-  transition: scale 1.4s cubic-bezier(0.19, 1, 0.22, 1);
-}
-#year.tiga {
-  scale: 1.35;
-  color: #fff3d6;
-  text-shadow:
-    1px 1px #d9b262,
-    2px 2px #c9a052,
-    3px 3px #b88f45,
-    4px 4px #a67f3b,
-    5px 5px #957032,
-    6px 6px #84622a,
-    7px 7px #735523,
-    8px 8px #63481d,
-    9px 9px #533c18,
-    10px 10px #443113,
-    11px 11px #36270f,
-    18px 22px 28px #000c;
-  animation: putar 5s ease-in-out infinite alternate;
-}
-#year.tiga #seven {
-  color: #e8c477;
-}
-@keyframes putar {
-  from {
-    transform: perspective(700px) rotateY(-24deg) rotateX(8deg);
+
+/* Lighter effects on phones */
+@media (pointer: coarse), (max-width: 699px) {
+  .haze {
+    filter: none;
   }
-  to {
-    transform: perspective(700px) rotateY(24deg) rotateX(8deg);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  #year.tiga {
+  .flight #petasan button {
     animation: none;
   }
 }
